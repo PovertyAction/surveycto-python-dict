@@ -418,7 +418,6 @@ def test_joins_connect_a_reader_field_to_the_publisher_field():
                 "form": "visit",
                 "dataset": "hh",
                 "name_in_form": "HH",
-                "attached": True,
                 "fields": [
                     {
                         "field": "where",
@@ -546,7 +545,6 @@ def test_join_lines_run_as_sql(tmp_path):
                 "form": "visit-2",
                 "dataset": did,
                 "name_in_form": "roster",
-                "attached": True,
                 "fields": [
                     {"field": "order", "via": "pulldata", "columns": ["hh.id"]},
                     {"field": "pick", "via": "search", "columns": ["village"]},

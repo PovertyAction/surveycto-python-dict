@@ -215,8 +215,10 @@ are not shown, the MCP names its binaries `<field>_<n>`.
 - **Reads.** A form reads every dataset its `pulldata()` and `search()` name, matched to
   a server dataset id or an attached CSV regardless of case. Each read lists the
   fields and the dataset columns they use. An enumerator field reads the `name` and
-  `id` of the enumerator dataset the form list names. A server dataset the form reads
-  without attaching it on the server is kept and marked `attached: false`.
+  `id` of the enumerator dataset the form list names. A name the form attaches neither
+  as a server dataset nor as a file reaches no device, so its field reads nothing: the
+  field loses its data source, and `unattached` in `flow.json` and the question's
+  `unattached_dataset` keep the name.
 - **Publishes.** A form publishes a server dataset when at least 90% of the dataset's
   columns are its fields: by the field's name, or by a repeat field's wide column
   (`score_2`). A field that copies a dataset column under the column's own name

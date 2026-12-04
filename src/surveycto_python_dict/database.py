@@ -376,6 +376,7 @@ def _write_form(con, form: str, form_dir: Path, ids: dict, structure: dict) -> d
                     "choices_withheld": q["choices_withheld"],
                     "choices_per_submission": q["choices_per_submission"],
                     "choice_filter": (q["choice_filter"] or {}).get("expression"),
+                    "unattached_dataset": q["unattached_dataset"],
                 }
                 for q in questions
             ]
@@ -721,12 +722,11 @@ def _write_project(con, flow: dict, forms: dict, structure: dict) -> None:
                     "via": f["via"],
                     "dataset": r["dataset"],
                     "columns": f["columns"],
-                    "attached": r["attached"],
                 }
                 for r in flow["reads"]
                 for f in r["fields"]
             ],
-            columns=["form", "field", "via", "dataset", "columns", "attached"],
+            columns=["form", "field", "via", "dataset", "columns"],
         ),
         "joins": pd.DataFrame(
             joins,

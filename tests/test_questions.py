@@ -111,6 +111,7 @@ _KEYS = [
     "choices_withheld",
     "choice_columns",
     "data_source",
+    "unattached_dataset",
     "question_order",
 ]
 

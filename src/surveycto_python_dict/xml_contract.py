@@ -151,6 +151,9 @@ class Node:
     #   {kind:"search", dataset, mode, filter, match}
     #   | {kind:"pulldata", dataset, value, key, match}
     data_source: dict | None = None
+    # The dataset a pulldata()/search() names that the form attaches neither as a
+    # server dataset nor as a file: no device has it, so the field reads nothing.
+    unattached_dataset: str | None = None
     # The select's `<item>` pairs verbatim from the body. For a plain select these
     # are literal choices; for a `search()` select the value/label instead NAME the
     # CSV COLUMNS holding the real universe, and only the extras are literal (a

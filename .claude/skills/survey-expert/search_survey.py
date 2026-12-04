@@ -556,12 +556,8 @@ def render_mermaid(flow: dict) -> str:
                 f"  {_mermaid_id('f_', d['published_by'])} -->|publishes| {did}"
             )
     for r in flow["reads"]:
-        arrow = "-->" if r["attached"] else "-.->"
-        label = f"{len(r['fields'])} fields" + (
-            "" if r["attached"] else ", not attached"
-        )
         lines.append(
-            f"  {_mermaid_id('d_', r['dataset'])} {arrow}|{label}| "
+            f"  {_mermaid_id('d_', r['dataset'])} -->|{len(r['fields'])} fields| "
             f"{_mermaid_id('f_', r['form'])}"
         )
     lines += [
@@ -655,14 +651,14 @@ def render_flow(flow: dict, dataset: str | None = None, columns: bool = False) -
             f"  {d['id']}: {d['rows']} rows, key {d['key'] or '-'}; {source}; "
             f"read by {readers}"
         )
-    unattached = [r for r in flow["reads"] if not r["attached"]]
-    if unattached:
-        lines += ["", "Read without being attached to the form on the server:"]
+    if flow["unattached"]:
         lines += [
-            f"  {r['form']} reads {r['dataset']} ("
-            + ", ".join(_leaf(f["field"]) for f in r["fields"])
-            + ")"
-            for r in unattached
+            "",
+            "Named but not attached to the form on the server, so read nothing:",
+        ]
+        lines += [
+            f"  {u['form']}.{_leaf(u['field'])} names {u['dataset']}"
+            for u in flow["unattached"]
         ]
     return "\n".join(lines)
 
@@ -827,6 +823,11 @@ class SurveyStore:
         if q["data_source"]:
             lines.append(f"Data source: {_source_line(q['data_source'])}")
             lines += upstream_lines(self.flow, self.form_id, q["variable_name"])
+        if q["unattached_dataset"]:
+            lines.append(
+                f"Data source: names {q['unattached_dataset']}, which the form does "
+                "not attach on the server, so it reads nothing"
+            )
         if q["publishable"]:
             lines.append("Publishable: yes")
         columns = self.columns.get(q["variable_name"], [])

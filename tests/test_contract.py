@@ -7,6 +7,7 @@ import pytest
 from surveycto_python_dict.contract import (
     DatasetSource,
     UnresolvedDataset,
+    detach_unattached,
     form_entry,
     resolve_datasets,
 )
@@ -98,31 +99,42 @@ def test_form_entry_unlisted_form_raises():
 
 def test_resolve_datasets_server_dataset_and_form_file(sources_contract):
     entry = form_entry(_form_list(json.dumps(_DATASETS), json.dumps(_FILES)), "shop")
-    assert resolve_datasets(sources_contract, entry, set()) == {
+    assert resolve_datasets(sources_contract, entry) == {
         "prices": DatasetSource(kind="form_file", ref="prices.csv"),
         "roster": DatasetSource(kind="server_dataset", ref="roster"),
     }
 
 
-def test_resolve_datasets_unresolvable_raises_naming_it(sources_contract):
-    entry = form_entry(_form_list("", json.dumps(_FILES)), "shop")
-    with pytest.raises(UnresolvedDataset, match="roster"):
-        resolve_datasets(sources_contract, entry, set())
-
-
-def test_resolve_datasets_matches_server_ids_ignoring_case(sources_contract):
+def test_resolve_datasets_matches_attached_ids_ignoring_case(sources_contract):
     datasets = {"datasets": [{**_DATASETS["datasets"][0], "id": "Roster"}]}
     entry = form_entry(_form_list(json.dumps(datasets), json.dumps(_FILES)), "shop")
-    assert resolve_datasets(sources_contract, entry, {"Roster"})["roster"] == (
+    assert resolve_datasets(sources_contract, entry)["roster"] == (
         DatasetSource(kind="server_dataset", ref="Roster")
     )
 
 
-def test_resolve_datasets_unattached_server_dataset(sources_contract):
+def test_resolve_datasets_attached_twice_by_case_raises(sources_contract):
+    datasets = {
+        "datasets": [
+            {**_DATASETS["datasets"][0], "id": "roster"},
+            {**_DATASETS["datasets"][0], "id": "Roster"},
+        ]
+    }
+    entry = form_entry(_form_list(json.dumps(datasets), json.dumps(_FILES)), "shop")
+    with pytest.raises(UnresolvedDataset, match="Roster"):
+        resolve_datasets(sources_contract, entry)
+
+
+def test_an_unattached_dataset_is_read_by_nothing(sources_contract):
     entry = form_entry(_form_list("", json.dumps(_FILES)), "shop")
-    assert resolve_datasets(sources_contract, entry, {"roster", "other"})["roster"] == (
-        DatasetSource(kind="server_dataset", ref="roster", attached=False)
-    )
+    detach_unattached(sources_contract, entry)
+    member = sources_contract.nodes["member"]
+    assert (member.data_source, member.unattached_dataset) == (None, "roster")
+    assert member.choice_items == []
+    assert sources_contract.nodes["price"].unattached_dataset is None
+    assert resolve_datasets(sources_contract, entry) == {
+        "prices": DatasetSource(kind="form_file", ref="prices.csv")
+    }
 
 
 _XML_NAMED = """<?xml version="1.0"?>
@@ -153,7 +165,7 @@ def test_resolve_datasets_named_by_field_with_suffix_and_case(tmp_path):
     path.write_text(_XML_NAMED, encoding="utf-8")
     files = {"files": [{"filename": "Prices.csv", "timestamp": 1}]}
     entry = form_entry(_form_list(json.dumps(_DATASETS), json.dumps(files)), "shop")
-    assert resolve_datasets(parse_contract(path), entry, set()) == {
+    assert resolve_datasets(parse_contract(path), entry) == {
         "prices": DatasetSource(kind="form_file", ref="Prices.csv"),
         "roster": DatasetSource(kind="server_dataset", ref="roster"),
     }
@@ -180,7 +192,7 @@ def test_resolve_datasets_none_referenced(tmp_path):
         encoding="utf-8",
     )
     entry = form_entry(_form_list("", json.dumps(_FILES)), "shop")
-    assert resolve_datasets(parse_contract(path), entry, set()) == {}
+    assert resolve_datasets(parse_contract(path), entry) == {}
 
 
 def test_questions_carry_the_dataset_join(sources_contract):
