@@ -365,3 +365,31 @@ def test_no_submissions_is_the_columns_every_submission_carries(contract):
         ("SubmissionDate", pa.timestamp("ms", tz="UTC")),
         ("formdef_version", pa.string()),
     ]
+
+
+# A select_multiple `x` beside a field named like its choice 1 binary, `x_1`.
+_TAKEN_XML = """<?xml version="1.0"?>
+<h:html xmlns="http://www.w3.org/2002/xforms" xmlns:h="http://www.w3.org/1999/xhtml">
+  <h:head><model>
+    <instance><f id="f" version="1"><x/><x_1/></f></instance>
+    <bind nodeset="/f/x" type="select"/>
+    <bind nodeset="/f/x_1" type="string"/>
+  </model></h:head>
+  <h:body>
+    <select ref="/f/x"><label>X</label>
+      <item><label>a</label><value>1</value></item><item><label>b</label><value>2</value></item>
+    </select>
+    <input ref="/f/x_1"><label>X 1</label></input>
+  </h:body>
+</h:html>
+"""
+
+
+def test_select_multiple_with_a_binary_named_like_a_field_stays_raw(tmp_path):
+    path = tmp_path / "f.xml"
+    path.write_text(_TAKEN_XML, encoding="utf-8")
+    table = cast_wide([{"KEY": "k1", "x": "1 2", "x_1": "t"}], parse_contract(path))
+    assert _col(table, "x_1") == ["t"]
+    assert _col(table, "x") == ["1 2"]
+    assert "x_2" not in table.schema.names
+    assert "binaries x_1 are named like other fields" in _fallback(table, "x")
