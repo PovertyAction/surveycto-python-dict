@@ -846,3 +846,30 @@ def test_media_only_choice_label_is_empty_text(tmp_path):
     path.write_text(_XML_MEDIA_LABEL, encoding="utf-8")
     items = parse_contract(path).nodes["fruit"].choice_items
     assert [(c["value"], c["label"]) for c in items] == [("1", "Apple"), ("2", "")]
+
+
+# Fields named like the XForm's own elements: `model` (a phone model) and
+# `translation`, beside an itext label.
+_XML_RESERVED_NAMES = """<?xml version="1.0"?>
+<h:html xmlns="http://www.w3.org/2002/xforms" xmlns:h="http://www.w3.org/1999/xhtml">
+  <h:head><model>
+    <itext><translation lang="English" default="true()">
+      <text id="/f/model:label"><value>Phone model</value></text>
+    </translation></itext>
+    <instance><f id="f" version="1"><model/><translation/></f></instance>
+    <bind nodeset="/f/model" type="string"/>
+    <bind nodeset="/f/translation" type="string"/>
+  </model></h:head>
+  <h:body>
+    <input ref="/f/model"><label ref="jr:itext('/f/model:label')"/></input>
+    <input ref="/f/translation"><label>Translation</label></input>
+  </h:body>
+</h:html>"""
+
+
+def test_fields_named_model_and_translation(tmp_path):
+    path = tmp_path / "f.xml"
+    path.write_text(_XML_RESERVED_NAMES, encoding="utf-8")
+    nodes = parse_contract(path).nodes
+    assert nodes["model"].label == "Phone model"
+    assert nodes["translation"].label == "Translation"
