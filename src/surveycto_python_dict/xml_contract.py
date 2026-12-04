@@ -666,7 +666,14 @@ def _default_itext(model) -> dict[str, str]:
     media forms (``<value form="image">``) are skipped, so a text with only media is
     "": its label has no words.
     """
-    translations = [e for e in model.iter() if _ln(e.tag) == "translation"]
+    # Only the itext's children: a field named `translation` sits in the instance.
+    translations = [
+        t
+        for itext in model
+        if _ln(itext.tag) == "itext"
+        for t in itext
+        if _ln(t.tag) == "translation"
+    ]
     if not translations:
         return {}
     default = next(
@@ -690,7 +697,9 @@ def parse_contract(xml_path) -> FormContract:
     # 1) Primary instance: the model's <instance> without an `id`, whose first
     #    element is the form root. SurveyCTO compiles datasets and choice lists
     #    into secondary <instance id="..."> blocks.
-    (model,) = [e for e in root.iter() if _ln(e.tag) == "model"]
+    # The XForm model is the head's child: a field named `model` sits deeper.
+    (head,) = [e for e in root if _ln(e.tag) == "head"]
+    (model,) = [e for e in head if _ln(e.tag) == "model"]
     (primary_instance,) = [
         e for e in model if _ln(e.tag) == "instance" and not e.get("id")
     ]
