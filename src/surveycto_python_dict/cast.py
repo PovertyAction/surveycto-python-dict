@@ -146,8 +146,14 @@ def _binary_name(node: Node, code: str, iterations: tuple[int, ...]) -> str:
     return f"{node.name}_{sanitize_choice_value(code)}{suffix}"
 
 
-def _columns(names: list[str], contract: FormContract) -> list[_Column]:
-    """Resolve every column, adding the binaries of choices nobody picked."""
+def _columns(
+    names: list[str], contract: FormContract, left_raw: dict[str, list[str]]
+) -> list[_Column]:
+    """Resolve every column, adding the binaries of choices nobody picked.
+
+    ``left_raw`` names each select_multiple left as its codes, with its binaries that
+    are other fields' columns.
+    """
     order = {path: i for i, path in enumerate(contract.nodes)}
     columns: dict[str, _Column] = {}
     multi_instances: dict[str, set[tuple[int, ...]]] = {}
@@ -175,6 +181,15 @@ def _columns(names: list[str], contract: FormContract) -> list[_Column]:
         if not node.is_leaf:
             columns[name] = _text(
                 name, f"maps to group {node.path!r}", {}, key, structural=True
+            )
+            continue
+        if name in left_raw:
+            columns[name] = _text(
+                name,
+                f"the choice codes as exported: binaries {', '.join(left_raw[name])} "
+                "are named like other fields",
+                _node_metadata(node),
+                key,
             )
             continue
         if node.is_select_multiple and m["choice_code"] is not None:
@@ -262,13 +277,34 @@ def _cast(
     return pa.array([v or None for v in raw], type=pa.string()), text
 
 
-def _split_raw_multiples(rows: list[dict], contract: FormContract) -> list[dict]:
+def _taken_binaries(
+    node: Node, iterations: tuple[int, ...], codes: set[str], contract: FormContract
+) -> list[str]:
+    """Return the binaries of ``node`` that map to another field: the form's choices
+    and ``codes``, named for ``iterations``.
+    """
+    codes = codes | {str(c["value"]) for c in node.all_choices}
+    names = sorted({_binary_name(node, code, iterations) for code in codes})
+    return [
+        name
+        for name in names
+        if (m := contract.map_column(name))["kind"] != "matched"
+        or m["node_path"] != node.path
+    ]
+
+
+def _split_raw_multiples(
+    rows: list[dict], contract: FormContract
+) -> tuple[list[dict], dict[str, list[str]]]:
     """Return ``rows`` with each select_multiple exported raw (one column, the codes
     separated by spaces) rewritten as its per-choice binaries, as the export writes
     the others. The contract resolves each column, since a select's own name can end
-    in ``_<digits>`` like a repeat instance.
+    in ``_<digits>`` like a repeat instance. A select_multiple with a binary named like
+    another field stays raw, since the export gives that column to the field; the
+    second item names each one left raw, with those binaries.
     """
     raw: dict[str, tuple[Node, tuple[int, ...]]] = {}
+    left_raw: dict[str, list[str]] = {}
     for name in dict.fromkeys(name for row in rows for name in row):
         if is_system_column(name):
             continue
@@ -277,9 +313,15 @@ def _split_raw_multiples(rows: list[dict], contract: FormContract) -> list[dict]
             continue
         node = contract.nodes[m["node_path"]]
         if node.is_select_multiple and node.is_leaf:
-            raw[name] = (node, tuple(i for _, i in m["repeat_iterations"]))
+            iterations = tuple(i for _, i in m["repeat_iterations"])
+            codes = {c for row in rows for c in row.get(name, "").split()}
+            taken = _taken_binaries(node, iterations, codes, contract)
+            if taken:
+                left_raw[name] = taken
+            else:
+                raw[name] = (node, iterations)
     if not raw:
-        return rows
+        return rows, left_raw
     split = []
     for row in rows:
         row = dict(row)
@@ -287,16 +329,16 @@ def _split_raw_multiples(rows: list[dict], contract: FormContract) -> list[dict]
             for code in row.pop(name, "").split():
                 row[_binary_name(node, code, iterations)] = "1"
         split.append(row)
-    return split
+    return split, left_raw
 
 
 def cast_wide(rows: list[dict], contract: FormContract) -> pa.Table:
     """Return the submissions as a typed table, system columns first, then form order."""
-    rows = _split_raw_multiples(rows, contract)
+    rows, left_raw = _split_raw_multiples(rows, contract)
     names = list(dict.fromkeys(name for row in rows for name in row))
     if not rows:
         names = list(SUBMISSION_COLUMNS)
-    columns = _columns(names, contract)
+    columns = _columns(names, contract, left_raw)
     groups: dict[tuple, list[str]] = {}
     for c in columns:
         if c.binary_group is not None:
