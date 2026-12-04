@@ -32,6 +32,7 @@ _SURVEY_KEYS = (
     "choices",
     "choices_withheld",
     "choices_per_submission",
+    "unattached_dataset",
     "relevance",
     "group_relevances",
     "constraint",

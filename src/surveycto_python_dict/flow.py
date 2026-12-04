@@ -403,7 +403,6 @@ def build_flow(
                     "form": form,
                     "dataset": node["id"],
                     "name_in_form": name,
-                    "attached": source.attached,
                     "fields": _reads(contract, name, node["columns"]),
                 }
             )
@@ -496,6 +495,13 @@ def build_flow(
         ],
         "datasets": list(datasets.values()),
         "reads": reads,
+        # Fields naming a dataset their form does not attach: they read nothing.
+        "unattached": [
+            {"form": form, "field": node.path, "dataset": node.unattached_dataset}
+            for form, (contract, _) in forms.items()
+            for node in contract.nodes.values()
+            if node.unattached_dataset
+        ],
         "keys": _keys(
             {form: contract for form, (contract, _) in forms.items()},
             list(datasets.values()),

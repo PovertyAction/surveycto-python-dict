@@ -46,6 +46,7 @@ from surveycto_python_dict.codebook import read_pii_decisions, write_pii_review
 from surveycto_python_dict.contract import (
     DatasetSource,
     attach_enumerators,
+    detach_unattached,
     form_entry,
     resolve_datasets,
 )
@@ -256,23 +257,21 @@ def env_sentinels() -> dict[int | dt.date, str]:
 
 def _contract(cfg: Config, form: str) -> FormContract:
     """Parse ``form``'s pulled XML, its enumerator fields reading the dataset the
-    form list names.
+    form list names and its fields that name an unattached dataset reading nothing.
     """
     contract = parse_contract(cfg.form_raw(form) / "form.xml")
-    form_list = (cfg.raw_dir / "formList.xml").read_bytes()
-    attach_enumerators(contract, form_entry(form_list, form))
+    entry = form_entry((cfg.raw_dir / "formList.xml").read_bytes(), form)
+    attach_enumerators(contract, entry)
+    detach_unattached(contract, entry)
     return contract
 
 
 def _sources(
     cfg: Config, form: str, contract: FormContract
 ) -> dict[str, DatasetSource]:
-    """Resolve the datasets ``form`` reads against the pulled form and dataset lists."""
+    """Resolve the datasets ``form`` reads against the pulled form list."""
     form_list = (cfg.raw_dir / "formList.xml").read_bytes()
-    server = json.loads((cfg.raw_dir / "datasets.json").read_text(encoding="utf-8"))
-    return resolve_datasets(
-        contract, form_entry(form_list, form), {d["id"] for d in server}
-    )
+    return resolve_datasets(contract, form_entry(form_list, form))
 
 
 def form_datasets(cfg: Config, form: str) -> dict[str, Path]:
@@ -328,9 +327,12 @@ def pull(cfg: Config, client: Client) -> Path:
             (form_raw / "files").mkdir(exist_ok=True)
             for name, data in client.pull_form_files(form, form_files).items():
                 (form_raw / "files" / name).write_bytes(data)
-        for name, s in sources.items():
-            if not s.attached:
-                print(f"[pull] {form} reads {name} ({s.ref}) but does not attach it")
+        for node in contract.nodes.values():
+            if node.unattached_dataset:
+                print(
+                    f"[pull] {form}.{node.name} names {node.unattached_dataset}, "
+                    "which the form does not attach: it reads nothing"
+                )
 
         key = env_key_path() if contract.encrypted else None
         rows = client.pull_wide_json(form, key_path=key)
@@ -502,8 +504,7 @@ def write_flow(cfg: Config) -> Path:
     (cfg.out_dir / "flow.md").write_text(
         "# How the forms chain\n\n"
         "Green: filled from the publishing form's answers. Orange: carried from another "
-        "dataset. Yellow: both. Grey: no project form fills it. A dashed read is not "
-        "attached to the form on the server.\n\n"
+        "dataset. Yellow: both. Grey: no project form fills it.\n\n"
         f"```mermaid\n{render_mermaid(flow)}\n```\n",
         encoding="utf-8",
         newline="\n",

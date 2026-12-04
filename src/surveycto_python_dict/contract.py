@@ -16,7 +16,7 @@ from surveycto_python_dict.xml_contract import FormContract, Node
 
 
 class UnresolvedDataset(LookupError):
-    """The XML references a dataset that is neither a server dataset nor a form file."""
+    """A dataset name matches more than one of the form's datasets and files."""
 
 
 @dataclass(frozen=True)
@@ -37,8 +37,6 @@ class DatasetSource:
 
     kind: str  # "server_dataset" | "form_file"
     ref: str  # dataset id | attached filename
-    # False: the XML reads a server dataset the form does not attach on the server.
-    attached: bool = True
 
 
 def _ln(tag: str) -> str:
@@ -241,36 +239,61 @@ def label_columns(label: str) -> list[str]:
     return [c.strip() for c in label.split(",")]
 
 
+def _match(name: str, candidates) -> list[str]:
+    """Return the candidates spelled like ``name``, case aside."""
+    return [c for c in candidates if c.lower() == name.lower()]
+
+
+def _attached_ids(entry: FormEntry) -> set[str]:
+    """Return the server datasets the form attaches, its enumerator dataset included."""
+    return entry.dataset_ids | ({entry.enumerators} if entry.enumerators else set())
+
+
+def detach_unattached(contract: FormContract, entry: FormEntry) -> None:
+    """Clear the data source of each field naming a dataset the form does not attach.
+
+    A form reads a server dataset only once it is attached to it, and a CSV only as one
+    of its files, so a device has neither and the field reads nothing: its
+    ``unattached_dataset`` keeps the name. A ``search()`` select's items name the
+    dataset's columns as well as any literal choices, and only the dataset's header
+    tells them apart, so it keeps none.
+    """
+    for node in contract.nodes.values():
+        source = node.data_source
+        if not source or source["kind"] == "enumerator":
+            continue
+        name = source["dataset"]
+        if _match(name, _attached_ids(entry)) or _match(f"{name}.csv", entry.filenames):
+            continue
+        node.unattached_dataset = name
+        node.data_source = None
+        if source["kind"] == "search":
+            node.choice_items = []
+
+
 def resolve_datasets(
-    contract: FormContract, entry: FormEntry, server_ids: set[str]
+    contract: FormContract, entry: FormEntry
 ) -> dict[str, DatasetSource]:
     """Map every dataset named in a ``pulldata()``/``search()`` to where it is pulled from.
 
     Names match case-insensitively: the XML may spell a dataset ``hhRoster`` while the
     server's id is ``hhroster``, and an attached file keeps its own case
     (``search('prices')`` reads ``Prices.csv``). A dataset the form attaches comes
-    first, then an attached file, then any dataset in ``server_ids`` (``attached`` is
-    False: the form reads it without attaching it).
+    first, then an attached file. Run ``detach_unattached`` first, so every name
+    matches.
     """
     names = {n.data_source["dataset"] for n in contract.nodes.values() if n.data_source}
-
-    def match(name: str, candidates) -> list[str]:
-        return [c for c in candidates if c.lower() == name.lower()]
-
     resolved = {}
     for name in sorted(names):
-        attached = match(name, entry.dataset_ids)
-        files = match(f"{name}.csv", entry.filenames)
-        on_server = match(name, server_ids)
+        attached = _match(name, _attached_ids(entry))
+        files = _match(f"{name}.csv", entry.filenames)
         if len(attached) == 1:
             resolved[name] = DatasetSource("server_dataset", attached[0])
-        elif len(files) == 1:
+        elif not attached and len(files) == 1:
             resolved[name] = DatasetSource("form_file", files[0])
-        elif len(on_server) == 1:
-            resolved[name] = DatasetSource("server_dataset", on_server[0], False)
         else:
             raise UnresolvedDataset(
-                f"dataset {name!r} is referenced by form {entry.form_id!r} but is neither "
-                f"a server dataset nor an attached file ({name}.csv)"
+                f"dataset {name!r} of form {entry.form_id!r} matches "
+                f"{sorted(attached + files)}"
             )
     return resolved

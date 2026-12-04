@@ -7,6 +7,7 @@ import pytest
 from surveycto_python_dict.contract import (
     UnresolvedDataset,
     attach_enumerators,
+    detach_unattached,
     form_entry,
     resolve_datasets,
 )
@@ -71,7 +72,8 @@ _FORM_LIST = b"""<?xml version="1.0"?>
   <xform><formID>listing</formID><version>1</version>
     <datasets>{"datasets":[{"id":"zones"}]}</datasets><files>{"files":[]}</files></xform>
   <xform><formID>visit</formID><version>1</version>
-    <datasets>{"datasets":[{"id":"households"}]}</datasets><files>{"files":[]}</files></xform>
+    <datasets>{"datasets":[{"id":"households"},{"id":"zones"}]}</datasets>
+    <files>{"files":[]}</files></xform>
 </xforms>"""
 
 _SERVER = [
@@ -87,7 +89,9 @@ _CSVS = {
 }
 
 
-def _flow(tmp_path, xmls, listed=(), csvs=None, published_by=None):
+def _flow(
+    tmp_path, xmls, listed=(), csvs=None, published_by=None, form_list=_FORM_LIST
+):
     datasets = tmp_path / "datasets"
     datasets.mkdir(parents=True)
     for name, text in {**_CSVS, **(csvs or {})}.items():
@@ -96,8 +100,9 @@ def _flow(tmp_path, xmls, listed=(), csvs=None, published_by=None):
     for form, xml in xmls.items():
         (tmp_path / f"{form}.xml").write_text(xml, encoding="utf-8")
         contract = parse_contract(tmp_path / f"{form}.xml")
-        entry = form_entry(_FORM_LIST, form)
-        sources = resolve_datasets(contract, entry, {d["id"] for d in _SERVER})
+        entry = form_entry(form_list, form)
+        detach_unattached(contract, entry)
+        sources = resolve_datasets(contract, entry)
         forms[form] = (contract, sources)
     return build_flow(forms, _SERVER, listed, datasets, {}, published_by)
 
@@ -138,7 +143,6 @@ def test_external_and_listed_datasets(flow):
 def test_reads_name_the_fields_and_columns(flow):
     visit = {r["dataset"]: r for r in flow["reads"] if r["form"] == "visit"}
     assert visit["households"]["name_in_form"] == "Households"
-    assert visit["households"]["attached"] is True
     assert visit["households"]["fields"] == [
         {
             "field": "hh",
@@ -161,7 +165,24 @@ def test_reads_name_the_fields_and_columns(flow):
             "value": "village",
         },
     ]
-    assert visit["zones"]["attached"] is False
+    assert flow["unattached"] == []
+
+
+def test_a_dataset_the_form_does_not_attach_is_read_by_nothing(tmp_path):
+    form_list = _FORM_LIST.replace(b',{"id":"zones"}', b"")
+    flow = _flow(tmp_path, {"listing": _LISTING, "visit": _VISIT}, form_list=form_list)
+    zones = next(d for d in flow["datasets"] if d["id"] == "zones")
+    assert zones["read_by"] == ["listing"]
+    assert flow["unattached"] == [
+        {"form": "visit", "field": "area", "dataset": "zones"}
+    ]
+    assert not any(
+        "d_zones" in s and "f_visit" in s for s in render_mermaid(flow).splitlines()
+    )
+    assert render_flow(flow).endswith(
+        "Named but not attached to the form on the server, so read nothing:\n"
+        "  visit.area names zones"
+    )
 
 
 def test_a_read_of_a_column_the_dataset_lacks_is_flagged(tmp_path):
@@ -320,7 +341,7 @@ def test_render_flow_shows_stages_and_column_lineage(flow):
     assert "Stage 1:\n  listing\n    publishes: households" in text
     assert "  visit  (reads datasets published by listing)" in text
     assert "zones: 1 rows, key zone_id; external; read by listing, visit" in text
-    assert "  visit reads zones (area)" in text
+    assert "not attached" not in text
     lineage = render_flow(flow, "households")
     assert (
         "  village  <- listing.village (entered)  -> visit.hh (search label), "
@@ -357,8 +378,7 @@ def test_mermaid_colours_datasets_by_how_they_are_filled(flow):
     assert "  class d_households entered" in chart
     assert "  class d_zones external" in chart
     assert "  f_listing -->|publishes| d_households" in chart
-    # visit reads zones without attaching it: a dashed edge.
-    assert "  d_zones -.->|1 fields, not attached| f_visit" in chart
+    assert "  d_zones -->|1 fields| f_visit" in chart
 
 
 # The same two forms with fewer reads: listing without its zones lookup, visit reading
@@ -658,7 +678,7 @@ def test_an_enumerator_field_reads_the_enumerator_dataset(tmp_path):
     contract = parse_contract(tmp_path / "tally.xml")
     entry = form_entry(_tally_list("staff"), "tally")
     attach_enumerators(contract, entry)
-    sources = resolve_datasets(contract, entry, {"staff"})
+    sources = resolve_datasets(contract, entry)
     server = [{"id": "staff", "title": "Staff", "uniqueRecordField": "id"}]
     flow = build_flow({"tally": (contract, sources)}, server, (), datasets, {}, None)
     (read,) = flow["reads"]

@@ -240,6 +240,7 @@ def build_questions(contract: FormContract) -> list[dict]:
                     "hint": None,
                     "constraint_message": None,
                     "data_source": None,
+                    "unattached_dataset": None,
                     "repeat_group_name": node.name,
                 }
             )
@@ -308,6 +309,7 @@ def build_questions(contract: FormContract) -> list[dict]:
                 "choices_withheld": node.choices_withheld,
                 "choice_columns": node.choice_columns,
                 "data_source": _data_source(node, refs),
+                "unattached_dataset": node.unattached_dataset,
             }
         )
     for order, question in enumerate(questions):
